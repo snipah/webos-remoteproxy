@@ -1,6 +1,6 @@
 'use strict';
 // webOS 4: Der LG bleibt in Active Standby wach. Nach der Sperre bleibt die Remote verbunden, und jede Taste schaltet ihn ein (woble.js, oeffne)
-var assert = require('assert'), Arm = require('./woble').Arm, A = '60:be:c4:05:05:0c', TASTE = { name: 'Up', down: true };
+var assert = require('assert'), Arm = require('./woble').Arm, A = '60:be:c4:00:00:01', TASTE = { name: 'Up', down: true };
 function neu(immer, zeit) {
   var x = { ein: 0, log: [], weg: 0, uhr: new Date(2026, 11, 28, 23, 0), zeit: zeit }, da = false;
   x.arm = new Arm({ immer: immer, log: function () { x.log.push([].join.call(arguments, ' ')); }, hci: function (p, cb) { if (p.ocf === 6) x.weg++; if (Array.isArray(p) && p.length === 3) x.leer = (x.leer || 0) + 1; setTimeout(cb, 0, null); },
