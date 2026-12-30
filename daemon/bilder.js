@@ -4,6 +4,8 @@
 // (Kennung hin, Bildadresse zurueck) und bleibt danach im Ordner bilder/ auf dem TV. Fehlt eines, zeigt die Seite den Anfangsbuchstaben.
 var fs = require('fs'), path = require('path'), https = require('https');
 var ID = /^[A-Za-z0-9][\w.-]{0,150}$/, MAX = 1024 * 1024, SAMMELN_MS = 60, JE_ANFRAGE = 40, GLEICHZEITIG = 4, FEHLT_MS = 24 * 3600e3, NETZ_MS = 5 * 60e3;
+// Reihenfolge nach dem eigenen Land: Manche Apps gibt es nur in einem Land (Teleboy TV: Schweiz)
+var LAENDER = ['us', 'ch', 'at', 'de', 'gb', 'fr'];
 // Apples eigene Apps heissen auf dem Apple TV anders als im Verzeichnis
 var ANDERS = { 'com.apple.TVMusic': 'com.apple.Music', 'com.apple.TVWatchList': 'com.apple.tv', 'com.apple.TVPhotos': 'com.apple.mobileslideshow' };
 
@@ -44,19 +46,20 @@ Bilder.prototype.fertig = function (id, e, b, sperre) {
   var w = this.warten[id] || []; delete this.warten[id]; if (e) this.fehlt[id] = Date.now() + sperre;
   w.forEach(function (cb) { cb(e, b, e ? null : typ(b)); });
 };
-// Alle gesammelten Kennungen in einer Anfrage; was es im eigenen Land nicht gibt, noch einmal in den USA
+// Alle gesammelten Kennungen in einer Anfrage; was es im eigenen Land nicht gibt, der Reihe nach in LAENDER
 Bilder.prototype.frage = function () {
   var self = this, ids = this.neu.splice(0, JE_ANFRAGE), land = this.o.land() || 'us'; if (!ids.length) return;
-  function runde(offen, l) {
-    self.lade('https://itunes.apple.com/lookup?country=' + l + '&bundleId=' + offen.map(function (id) { return ANDERS[id] || id; }).join(','), function (e, b) {
+  var folge = [land].concat(LAENDER.filter(function (l) { return l !== land; }));
+  function runde(offen, n) {
+    self.lade('https://itunes.apple.com/lookup?country=' + folge[n] + '&bundleId=' + offen.map(function (id) { return ANDERS[id] || id; }).join(','), function (e, b) {
       var u = {}, rest; if (!e) try { JSON.parse(b.toString()).results.forEach(function (r) { u[r.bundleId] = adresse(r.artworkUrl100); }); } catch (x) { e = new Error('Antwort unlesbar'); }
       if (e) { self.o.log('[bilder]', e.message); return offen.forEach(function (id) { self.fertig(id, e, null, NETZ_MS); }); }
       rest = offen.filter(function (id) { var a = u[ANDERS[id] || id]; if (a) self.schlange.push([id, a]); return !a; }); self.hole();
-      if (rest.length && l !== 'us') return runde(rest, 'us');
+      if (rest.length && n + 1 < folge.length) return runde(rest, n + 1);
       rest.forEach(function (id) { self.fertig(id, new Error('kein Bild'), null, FEHLT_MS); });
     });
   }
-  runde(ids, land); if (this.neu.length) this.frage();
+  runde(ids, 0); if (this.neu.length) this.frage();
 };
 Bilder.prototype.hole = function () {
   var self = this; if (this.laufen >= GLEICHZEITIG || !this.schlange.length) return;

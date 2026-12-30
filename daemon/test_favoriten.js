@@ -38,14 +38,15 @@ async function main() {
   var dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-bild-')), anfragen = [], netz = true;
   function lade(u, cb) {
     anfragen.push(u); if (!netz) return setTimeout(cb, 1, new Error('weg')); if (u.indexOf('lookup') < 0) return setTimeout(cb, 1, null, u.indexOf('kaputt') > 0 ? Buffer.from('<html>nichts</html>') : JPG);
-    var de = /country=de/.test(u), l = u.split('bundleId=')[1].split(',').filter(function (i) { return i === 'com.us' ? !de : i !== 'com.nie'; });
+    var de = /country=de/.test(u), ch = /country=ch/.test(u), l = u.split('bundleId=')[1].split(',').filter(function (i) { return i === 'com.us' ? !de : i === 'com.ch' ? ch : i !== 'com.nie'; });
     setTimeout(cb, 1, null, Buffer.from(JSON.stringify({ results: l.map(function (i) { return { bundleId: i, artworkUrl100: U + i + '/100x100bb.jpg' }; }) })));
   }
   function neuB() { return new B.Bilder({ dir: path.join(dir, 'bilder'), log: function () {}, land: function () { return 'de'; }, lade: lade }); }
   function hol(b, id) { return new Promise(function (ok) { b.atv(id, function (e, d, t) { ok(e ? e.message : t); }); }); }
   var b = neuB(); assert.deepStrictEqual(await Promise.all(['com.n', 'com.n', 'com.us', 'com.nie', 'com.apple.TVMusic', 'com.kaputt', '../x'].map(function (i) { return hol(b, i); })), ['image/jpeg', 'image/jpeg', 'image/jpeg', 'kein Bild', 'image/jpeg', 'kein Bild', 'Kennung ungueltig']);
-  assert.strictEqual(anfragen.filter(function (u) { return /lookup/.test(u); }).length, 2, 'gesammelt, dann USA'); assert(/com\.apple\.Music/.test(anfragen[0])); var n = anfragen.length;
+  assert.strictEqual(anfragen.filter(function (u) { return /lookup/.test(u); }).map(function (u) { return /country=(\w+)/.exec(u)[1]; }).join(), 'de,us,ch,at,gb,fr', 'gesammelt, jedes Land einmal'); assert(/com\.apple\.Music/.test(anfragen[0])); var n = anfragen.length;
   assert.strictEqual(await hol(b, 'com.nie'), 'kein Bild'); assert.strictEqual(await hol(neuB(), 'com.n'), 'image/jpeg'); assert.strictEqual(anfragen.length, n, 'gemerkt');
+  n = anfragen.length; assert.strictEqual(await hol(neuB(), 'com.ch'), 'image/jpeg', 'nur in der Schweiz'); assert.strictEqual(anfragen.length, n + 4, 'de, us, ch und das Bild, danach kein weiteres Land');
   netz = false; b = neuB(); assert.strictEqual(await hol(b, 'com.neu'), 'weg'); netz = true; b.fehlt = {}; assert.strictEqual(await hol(b, 'com.neu'), 'image/jpeg');
   var f = path.join(dir, 'a.png'); fs.writeFileSync(f, PNG); fs.writeFileSync(path.join(dir, 't.txt'), 'geheim, kein Bild');
   await new Promise(function (ok) { b.lg(['', undefined, path.join(dir, 'fehlt'), path.join(dir, 't.txt'), f], function (e, d, t) { assert.strictEqual(t, 'image/png'); ok(); }); });
