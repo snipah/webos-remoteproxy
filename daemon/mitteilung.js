@@ -5,7 +5,7 @@
 var crypto = require('crypto'), APP = require('./eigenmenue').APP, icons = require('./icons'), TX = require('./i18n').T;
 var LAUNCH = 'luna://com.webos.applicationManager/launch', TOAST = 'luna://com.webos.notification/createToast', ALERT = 'luna://com.webos.notification/createAlert', ZU = 'luna://com.webos.notification/closeAlert';
 var EREIGNIS = 'esphome.siri_remote_mitteilung', SCHLIESST = ['BACK', 'EXIT', 'HOME', 'QMENU', 'POWER'], AKTIONEN = 4, WARTEN = 10;
-var ZEIT = { da: 2500, offen: 60000, pause: 700, wieder: 1000, alt: 600000, weiter: 150 };
+var ZEIT = { da: 2500, offen: 60000, pause: 700, wieder: 1000, alt: 600000, weiter: 150, nach: 700 };
 // Tasten, die die Seite bekommt, solange nur der Hinweis zu sehen ist: Der Film soll sie haben
 var CODES = { 13: 'ENTER', 37: 'LEFT', 38: 'UP', 39: 'RIGHT', 40: 'DOWN', 461: 'BACK', 415: 'PLAY', 19: 'PAUSE' };
 
@@ -85,7 +85,7 @@ Mitteilung.prototype.sag = function (n, ergebnis, a) {
   if (!this.o.melde(EREIGNIS, { kennung: n.kennung, ergebnis: ergebnis, aktion: a ? a.id : '', titel: n.titel })) this.o.log('[mitteilung] Home Assistant ist nicht verbunden, Ergebnis verloren');
 };
 Mitteilung.prototype.schliesse = function (m) {
-  [m.tEnde, m.tDa, m.tTaste].forEach(clearTimeout); this.m = null; if (m.alert) this.o.luna(ZU, { alertId: m.alert }, function () {});
+  [m.tEnde, m.tDa, m.tTaste, m.tNach].forEach(clearTimeout); this.m = null; if (m.alert) this.o.luna(ZU, { alertId: m.alert }, function () {});
   if (m.seite) { this.schreib(m, { zu: true }); m.seite.end(); m.seite = null; } this.geaendert();
 };
 Mitteilung.prototype.ende = function (ergebnis, a) { var m = this.m; if (!m) return; this.schliesse(m); this.o.log('[mitteilung] beendet:', ergebnis); this.sag(m.n, ergebnis, a); this.spaeter(this.Z.pause); };
@@ -98,8 +98,9 @@ Mitteilung.prototype.aus = function () { var self = this, l = this.liste; this.l
 Mitteilung.prototype.verbinde = function (token, res) {
   var m = this.m, self = this; if (!m || m.token !== token || m.seite || m.lg) return false; clearTimeout(m.tDa); this.o.log('[mitteilung] offen nach ' + (Date.now() - m.los) + ' ms');
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); m.seite = res; this.schreib(m, { offen: m.phase === 'offen' });
-  // Ansicht weg: Der Hinweis bleibt bis zum Ablauf beantwortbar, die offenen Aktionen nicht
-  res.on('close', function () { if (m.seite !== res) return; m.seite = null; if (self.m !== m) return; if (m.phase === 'offen') self.ende('geschlossen'); else self.geaendert(); });
+  // Ansicht weg: Der Hinweis bleibt bis zum Ablauf beantwortbar, die offenen Aktionen nicht.
+  // Bei OK schickt die Seite die Wahl und schliesst sich sofort. Das Ende der Verbindung kann vor der Wahl ankommen, darum noch kurz warten
+  res.on('close', function () { if (m.seite !== res) return; m.seite = null; if (self.m !== m) return; if (m.phase === 'offen') m.tNach = setTimeout(function () { if (self.m === m) self.ende('geschlossen'); }, self.Z.nach); else self.geaendert(); });
   this.geaendert(); return true;
 };
 // Meldung der Seite { token, was: wahl | zu | taste, i }
