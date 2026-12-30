@@ -20,7 +20,7 @@ async function fertig(o) { for (var i = 0; i < 200 && o.u.laeuft; i++) await wai
   // Versionen und Manifest
   assert(U.neuer('1.10.0', '1.9.9') && U.neuer('2.0.0', '1.9.9') && !U.neuer('1.1.3', '1.1.3') && !U.neuer('1.1.2', '1.1.3'));
   var gut = ipk('echo "$1" > "$2.arg"; ls -d "$2" >> "$2.arg"; echo ENDE 0\n'), m = U.manifest(mani('1.2.0', gut));
-  assert.strictEqual(m.url, 'https://github.com/chochb/webos-remoteproxy/releases/download/v1.2.0/' + U.ID + '_1.2.0_all.ipk');
+  assert.strictEqual(m.url, 'https://github.com/snipah/webos-remoteproxy/releases/download/v1.2.0/' + U.ID + '_1.2.0_all.ipk');
   [{ id: 'x' }, { version: '1.2' }, { version: '1.2.0;x' }, { ipkUrl: 'https://boese/x.ipk' }, { ipkUrl: '../x' }, { ipkHash: {} }, { ipkHash: { sha256: 'abc' } }, { ipkHash: null }].forEach(function (x) { assert.throws(function () { U.manifest(mani('1.2.0', gut, x)); }, JSON.stringify(x)); });
   ['null', '[]', 'x'].forEach(function (x) { assert.throws(function () { U.manifest(x); }); }); assert.throws(function () { U.inhalt(Buffer.from('Hallo')); }); assert.throws(function () { U.inhalt(gut.slice(0, 200)); });
   // Nur GitHub, nur https: faellt vor jeder Verbindung durch

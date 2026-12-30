@@ -6,7 +6,7 @@
 // denn es beendet diesen Daemon: sichern, tauschen, bei Fehlern zurueck, zuletzt die App. Der Daemon, der danach laeuft, liest das Ergebnis.
 var https = require('https'), url = require('url'), fs = require('fs'), path = require('path'), crypto = require('crypto'), zlib = require('zlib'), cp = require('child_process');
 var i18n = require('./i18n'), T = i18n.T, M = i18n.M;
-var ID = 'io.github.chochb.remoteproxy', SEITE = 'https://github.com/chochb/webos-remoteproxy/releases/', MANIFEST = SEITE + 'latest/download/' + ID + '.manifest.json';
+var ID = 'io.github.chochb.remoteproxy', SEITE = 'https://github.com/snipah/webos-remoteproxy/releases/', MANIFEST = SEITE + 'latest/download/' + ID + '.manifest.json';
 var HOSTS = /^(github\.com|[a-z0-9-]+\.githubusercontent\.com)$/, VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 var ALLE_MS = 12 * 3600000, NOCHMAL_MS = 30 * 60000, FRIST_MS = 6 * 60000, MAX = 20 * 1024 * 1024;
 
