@@ -34,6 +34,7 @@ Die Feldarithmetik in `curve25519.js` folgt dem Muster von TweetNaCl (Public Dom
 - [atvr4samsung](https://github.com/vb3/atvr4samsung) (MIT): Phasen beim Wischen
 - [Yanndroid/SiriRemote-Linux](https://github.com/Yanndroid/SiriRemote-Linux) (ohne Lizenzangabe): Handles und Tastenbits der 1. Generation
 - [azais-corentin/siri-remote](https://github.com/azais-corentin/siri-remote) (GPL-3.0) und zanneth/siriremote: Report-Format der 3. Generation
+- [henaxxx/a2854-siri-remote-linux](https://github.com/henaxxx/a2854-siri-remote-linux) (MIT): Infrarotspeicher der Siri Remote über den Feature-Report F0
 - [The1TrueJoe/siri-remote](https://github.com/The1TrueJoe/siri-remote) (MIT): Mikrofon der 1. Generation anfordern
 - [Jack-R1/SiriRemoteVoiceDecoder](https://github.com/Jack-R1/SiriRemoteVoiceDecoder) (MIT): Aufbau der Tonpakete der 1. Generation
 

@@ -109,6 +109,7 @@ Hub.prototype.line = function (l) {
     var d = this.get(f[2]); if (d.handle !== null) delete this.handles[d.handle];
     this.handles[h] = f[2]; this.last = f[2]; return d.line(l);
   }
+  if (f[0] === 'I') return this.emit('infrarot', f.slice(2).join(' '), this.handles[h] || null); // Antwort auf Hub.sende, "-" = keine Remote
   if (!this.handles[h]) return;
   if (f[0] === 'D') return this.drop(h);
   this.dec[this.handles[h]].line(l);
@@ -145,6 +146,7 @@ function connect(path, emit) {
   var d = new Hub(emit);
   (function open() {
     var buf = '', s = net.connect(path);
+    d.sende = function (l) { if (!d.socket) return false; s.write(l + '\n'); return true; };
     s.on('connect', function () { d.setSocket(true); });
     s.on('data', function (c) { buf += c; var a = buf.split('\n'); buf = a.pop(); a.forEach(function (l) { if (l) d.line(l); }); });
     s.on('error', function () {});

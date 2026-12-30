@@ -173,5 +173,29 @@ int main(void) {
         feed(&up, k, 43, 1); assert(rd(v[0], b) == 43 && !memcmp(b, k0, 43)); feed(&up, c, 29, 1); assert(rd(v[0], b) == 29 && !memcmp(b, c0, 29));
         c[8] = 1; memset(c + 9, 0, 7); feed(&up, c, 29, 1); assert(rd(v[0], b) == 29 && !memcmp(b, c, 29));
     }
+    /* Infrarot (Punkt 8): Kanal suchen, erst dann schreiben; der Stack sieht nichts davon, seine Pakete warten so lange */
+    { char z[512]; g_noakku = g_noladen = g_nomik = 1; g_gen[0] = 2; c = &g_conn[0];
+#define IRNEU() do { DN(4,5,4,0,0,2,0x13); rd(a[0], b); conn(); c->inj_done = c->inj_ok = 1; quiet(); rd(s[0], b); rd(v[0], b); } while (0)
+#define ZEILE(x) do { n = rd(s[0], (uint8_t *)z); z[n] = 0; assert(strstr(z, x)); } while (0)
+#define SUCHE(f0) do { for (int von = 1; von < 0x80; von += 12) { quiet(); inj_tick(); n = rd(v[0], b); assert(n == 16 && b[9] == 8 && b[10] == von && b[12] == von + 11 && b[14] == 8 && b[15] == 0x29); \
+        assert(!strstr(z, "ENDE")); CRED(); if (von == 73) DN(2,0,0x22,14,0,10,0,4,0,9,4,0x4f,0,(f0),3,0x52,0,0xb8,3); else DN(2,0,0x22,9,0,5,0,4,0,1,8,(uint8_t)von,0,0x0a); assert(rd(a[0], b) == 0); } } while (0)
+      IRNEU(); z[0] = 0; ir_start("I aus 7"); ZEILE("unbekannte Taste"); assert(!c->ir); ir_start("quatsch"); assert(!c->ir);
+      z[0] = 0; ir_start("I lies\n"); SUCHE(0xf0); ZEILE("ref 004f f0 03"); assert(c->ir_h == 0x4e && c->ir == 2);
+      quiet(); inj_tick(); n = rd(v[0], b); assert(n == 16 && b[10] == 0x4e && b[12] == 0x4e && b[14] == 0x4d && b[15] == 0x2a); CRED();
+      DN(2,0,0x22,12,0,8,0,4,0,9,6,0x4e,0,0xbb,1,0,0x33); assert(rd(a[0], b) == 0); ZEILE("ENDE Kanal 004e Inhalt bb 01 00 33"); assert(!c->ir && inj_tick() == -1);
+      ir_start("I aus 02"); ir_start("I aus 04"); ZEILE("laeuft schon"); c->stack_req = 1; inj_tick(); assert(rd(v[0], b) == 0); c->stack_req = 0;
+      quiet(); inj_tick(); n = rd(v[0], b); { uint8_t w[] = { 2,0,2,12,0,8,0,4,0,0x12,0x4e,0,3,2,0,0,0 }; assert(n == 17 && !memcmp(b, w, 17)); }
+      UP(2,0,2,7,0,3,0,4,0,0x0a,7,0); assert(rd(v[0], b) == 0); CRED(); DN(2,0,0x22,5,0,1,0,4,0,0x13); assert(rd(a[0], b) == 0 && rd(v[0], b) == 12); ZEILE("ENDE angenommen");
+      DN(4,0x13,5,1,0,2,1,0); assert(rd(a[0], b) == 8); DN(2,0,0x22,6,0,2,0,4,0,0x0b,1); assert(rd(a[0], b) == 11);
+      ir_start("I an 80"); quiet(); inj_tick(); n = rd(v[0], b); assert(n == 17 && b[13] == 0x80 && b[16] == 1); CRED(); DN(2,0,0x22,9,0,5,0,4,0,1,0x12,0x4e,0,3); assert(rd(a[0], b) == 0); ZEILE("ENDE Fehler 0x03");
+      ir_start("I aus 02 02:00:00:12:34:57"); ZEILE("keine Siri Remote"); assert(!c->ir); ir_start("I speichern 02:00:00:12:34:56\n"); quiet(); inj_tick(); n = rd(v[0], b); assert(n == 14 && b[12] == 0xf0 && b[13] == 0xbb); CRED(); UP(2,0,2,7,0,3,0,4,0,0x52,7,0);
+      c->t_inj -= 4000; inj_tick(); ZEILE("ENDE keine Antwort"); assert(rd(v[0], b) == 12 && !c->ir && c->lad_late); DN(2,0,0x22,5,0,1,0,4,0,0x13); assert(rd(a[0], b) == 0 && !c->lad_late);
+      /* ohne Kanal F0 nie schreiben; nach einer Trennung neu suchen; ohne Remote nur melden */
+      IRNEU(); assert(!c->ir_h); z[0] = 0; ir_start("I aus 02"); SUCHE(0xf1); ZEILE("ENDE kein Kanal"); quiet(); inj_tick(); assert(rd(v[0], b) == 0);
+      DN(4,5,4,0,0,2,0x13); rd(a[0], b); rd(s[0], b); ir_start("I aus 02"); ZEILE("keine Siri Remote"); g_gen[0] = 1; conn(); rd(s[0], b); ir_start("I aus 02"); ZEILE("keine Siri Remote"); assert(!c->ir);
+      /* 1. Gen nur mit Freigabe, nie 0x80, und auch dort erst nach gefundener Kennung */
+      g_ir1 = 1; ir_start("I aus 80"); ZEILE("unbekannte Taste"); assert(!c->ir); c->inj_done = c->inj_ok = 1; c->mtu = 2; quiet(); z[0] = 0; ir_start("I aus 02"); assert(c->ir == 1);
+      for (int von = 1; von < 0x80; von += 12) { quiet(); inj_tick(); n = rd(v[0], b); assert(n == 16 && b[10] == von); CRED(); if (von == 25) DN(2,0,0x22,14,0,10,0,4,0,9,4,0x1e,0,0xf0,3,0x21,0,1,2); else DN(2,0,0x22,9,0,5,0,4,0,1,8,(uint8_t)von,0,0x0a); assert(rd(a[0], b) == 0); }
+      assert(c->ir_h == 0x1d && c->ir == 3); quiet(); inj_tick(); n = rd(v[0], b); assert(n == 17 && b[10] == 0x1d && b[12] == 3 && b[13] == 2 && b[16] == 0); g_ir1 = 0; }
     puts("ALLE OK"); return 0;
 }

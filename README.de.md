@@ -54,6 +54,7 @@ RemoteProxy läuft auf gerooteten LG-TVs mit webOS. Die Remotes verbinden sich p
 - Apple TV über das Companion-Protokoll steuern, Apps starten
 - Langer Druck, Doppelklick, Shortcuts und Favoriten in einem eigenen Menü über dem Bild
 - Akkustand, mehrere Remotes mit eigenen Namen und Einstellungen, einzelne Remotes sperren
+- Infrarot für die Lautstärke abschalten, wenn eine Siri Remote vorher an einem Apple TV hing und die Lautstärke doppelt springt ([so geht es](docs/infrarot.md))
 - Siri-Taste: Siri auf dem Apple TV (über Apple Home gekoppelt) oder Sprachsatellit für Home Assistant (ESPHome-Protokoll, verschlüsselt), je Eingang und Geste wählbar, dazu Diktat in Textfelder
 - Mit [Glasshouse](https://github.com/rorygallagher2024/glasshouse) auf demselben Fernseher: Startseite, Leisten, App-Umschalter, Helligkeit, Tonausgabe und Signal-Info auf Tasten, Antippen und Shortcuts, Home und IPTV auch als Favoriten
 - Shortcuts als Rad mit Symbolen, Aussehen und Position einstellbar

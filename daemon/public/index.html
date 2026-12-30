@@ -335,6 +335,19 @@ try { if (Date.now() - localStorage.getItem('einrichtung') < 300000) location.re
     if (!D.akku.some(function (x) { return x.address !== a.address && !x.gesperrt; })) l.appendChild(el('p', 'warn', T('Danach ist keine Siri Remote mehr frei. Freigeben kannst du sie dann mit der Magic Remote oder in einem freigegebenen Browser.')));
     var n = button(T('Abbrechen'), close); button(T('Sperren'), function () { sperre(a, true); }); n.focus();
   }
+  // ---- Infrarot: Lauter, Leiser und Stumm sendet die Remote selbst, der Schalter dafuer sitzt in ihr
+  function infrarot(a, an) {
+    $('list').innerHTML = ''; $('list').appendChild(el('p', '', T('Einen Moment\u2026')));
+    post('/api/remote/infrarot', { address: a.address, an: an }).then(function (j) { D = j; close(); render(); say(an ? T('Infrarot ist eingeschaltet') : T('Infrarot ist abgeschaltet')); })
+      .catch(function (e) { if (e.pin) { access = 'pin'; close(); return askPin(); } close(); say(T('Nicht ge\u00e4ndert: {0}', e.message)); });
+  }
+  function infrarotFrage(a) {
+    if (access === 'pin') return askPin();
+    overlay(T('Lautst\u00e4rke per Infrarot')); var l = $('list');
+    l.appendChild(el('p', '', T('War die Siri Remote fr\u00fcher mit einem Apple TV gekoppelt, sendet sie Lauter, Leiser und Stumm oft auch per Infrarot. Der LG bekommt dann jeden Druck doppelt.')));
+    l.appendChild(el('p', '', T('Abgeschaltet gehen die drei Tasten nur noch per Bluetooth. Das wird in der Remote selbst gespeichert. Koppelst du sie wieder mit einem Apple TV, kann es erneut angehen.')));
+    var n = button(T('Abbrechen'), close); if (a.infrarot !== 'aus') button(T('Abschalten'), function () { infrarot(a, false); }); if (a.infrarot !== 'an') button(T('Einschalten'), function () { infrarot(a, true); }); n.focus();
+  }
   function schreiben(a) {
     $('list').innerHTML = ''; var i = el('input', 'name'); $('list').appendChild(el('p', '', T('H\u00f6chstens {0} Zeichen.', D.namen.max)));
     i.type = 'text'; i.maxLength = D.namen.max; i.value = a.name === a.vorgabe ? '' : a.name; i.setAttribute('aria-label', T('Name der Remote')); i.autocomplete = 'off'; $('list').appendChild(i);
@@ -420,7 +433,7 @@ try { if (Date.now() - localStorage.getItem('einrichtung') < 300000) location.re
   // ohne onclick nur Anzeige. WEITER: fuehrt auf eine andere Seite und bekommt einen Pfeil
   var WEITER = /^(erste|t-(keys|touch|menu|fav)|appletv|hdmi(-\d)?|siri|homeassistant|klingel|mitteilungen|aussehen|einschalten|akku|tv|zugang|system|zu-.*|f-taste|weg)$/;
   // Symbol je Zeile der Unterseiten, zeichen() ersetzt es
-  var ZEILE = { schliessen: 'timer', name: 'stift', stand: 'akku', modell: 'remote', sperre: 'schloss', weg: 'muell', 'alle-weg': 'neu', reset: 'neu', gilt: 'remote', 't-speed': 'tempo', 't-on': 'finger', 't-echt': 'bild', 't-hold': 'timer', 't-halten': 'tempo',
+  var ZEILE = { schliessen: 'timer', name: 'stift', stand: 'akku', modell: 'remote', infrarot: 'ton', sperre: 'schloss', weg: 'muell', 'alle-weg': 'neu', reset: 'neu', gilt: 'remote', 't-speed': 'tempo', 't-on': 'finger', 't-echt': 'bild', 't-hold': 'timer', 't-halten': 'tempo',
     'f-taste': 'remote', zeig: 'auge', pin: 'schloss', unpin: 'muell', setup: 'remote', tour: 'auge', hilfe: 'lupe', diag: 'lupe', entfernen: 'muell', atv: 'eingang', 'atv-koppeln': 'kette', 'atv-loesen': 'trennen', 'atv-netz': 'internet', 'atv-ton': 'ton', 'atv-ton-immer': 'lautsprecher', 'atv-apps': 'apps', 'zu-siri': 'mikrofon', 'zu-atv': 'bild',
     start: 'aus', nacht: 'mond', 'akku-warn': 'glocke', 'akku-an': 'aus', 'akku-laden': 'blitz', prozent: 'akku', 'ha-stand': 'kette', 'ha-an': 'kette', 'ha-weg': 'trennen', 'ha-stimme': 'lautsprecher', 'ha-pause': 'pause', 'zu-sprechen': 'mikrofon', 'dik-lg': 'tastatur', 'dik-atv': 'tastatur', 'siri-ab': 'beenden', 'siri-an': 'kette', 'siri-stand': 'kette', 'siri-weg': 'trennen',
     'zu-klingel': 'zahnrad', 'kl-an': 'glocke', 'kl-b0': 'hoerer', 'kl-b1': 'mikrofon', 'kl-b2': 'schloss', 'kl-pause': 'pause', 'kl-tonweg': 'lautsprecher', 'kl-tonstart': 'lautsprecher', 'kle-weiter': 'los', 'kle-probe': 'bild', 'kle-ton': 'ton', 'kle-an': 'glocke', 'kle-ohne': 'beenden', 'kle-selbst': 'liste', 'kle-suchen': 'lupe', 'kle-sensor': 'glocke', 'kle-kamera': 'kamera', 'kle-oeffner': 'schloss',
@@ -535,6 +548,7 @@ try { if (Date.now() - localStorage.getItem('einrichtung') < 300000) location.re
       sprich();
     }
     r = rows(m, T('Verbindung'));
+    if (a.infrarot !== 'nie') { var ir = a.infrarot === 'fehlt'; row(r, 'infrarot', T('Lautst\u00e4rke per Infrarot'), ir ? T('Geht mit dieser Remote nicht') : a.infrarot === 'aus' ? T('Aus') : a.infrarot === 'an' ? T('An') : T('Unbekannt'), ir ? null : function () { infrarotFrage(a); }); if (!ir) klein(r, T('Abschalten, wenn die Lautst\u00e4rke doppelt springt oder Stumm gleich wieder ausgeht.')); }
     row(r, 'sperre', a.gesperrt ? T('Siri Remote freigeben') : T('Siri Remote sperren'), a.gesperrt ? T('Gesperrt') : '', function () { sperrFrage(a); }, a.gesperrt); if (!a.gesperrt) klein(r, T('Bleibt gekoppelt, der LG reagiert aber nicht mehr auf sie.'));
     row(r, 'weg', T('Siri Remote entkoppeln'), '', function () { einrichtung('#weg'); });
   }

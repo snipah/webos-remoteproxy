@@ -33,6 +33,9 @@
  *     Haengt die Remote am Kabel, wird der Stand zur Sicherheit auch alle 10 min gelesen. Die Meldungen sieht der Stack nicht.
  *     Ausgabe: "L <handle> <Byte hex>".
  *
+ *  8. Infrarot: auf Wunsch (Zeile "I lies|aus|an <Taste>|speichern [<Adresse>]" am Tap-Socket) die Lautstaerketasten im Infrarotspeicher der Remote
+ *     ab- oder einschalten. Nie von selbst. Antwort: "I <handle> ...", die letzte Zeile eines Auftrags beginnt mit ENDE.
+ *
  * Funktionsweise: open("/dev/stpbt") liefert dem Stack ein Ende eines socketpair. Ein Relay-Thread
  * verbindet es mit dem echten Geraet und parst H4-Pakete in beide Richtungen. Bei unbekanntem
  * Pakettyp schaltet die betroffene Richtung auf reines Durchreichen (kein Filtern mehr).
@@ -151,6 +154,10 @@ struct conn {
     int lad_late, lad_byte;         /* Antwort steht noch aus / letzter Zustand, gueltig mit lad_h */
     int lad_abo, bat_abo;           /* Meldungen selbst eingeschaltet */
     uint16_t lad_h;
+    /* Infrarot der Remote (Punkt 8); inj_wait == 6, solange eine Anfrage laeuft */
+    int ir;                         /* 0 = nichts, 1 = Kanal suchen, 2 = lesen, 3 = schreiben */
+    int ir_von, ir_n; uint8_t ir_p[5]; /* Suche ab Handle / Laenge und Inhalt des Auftrags, 0 = nur lesen */
+    uint16_t ir_h; long long ir_t;  /* Handle des Kanals, 0 = nicht gefunden / Auftrag seit */
     /* Mikrofon; inj_wait == 3, solange die MTU-Anfrage laeuft */
     int siri;                       /* Siri-Taste gedrueckt: nur dann geht das Mikrofon an den Daemon */
     int mtu, mtu_ok, mtu_late;      /* 0 = offen, 1 = Anfrage laeuft, 2 = erledigt / vergroessert / Antwort steht noch aus */
@@ -557,6 +564,10 @@ static void laden_ende(struct conn *c, const char *why) { /* why = aufgeben */
     if (why) { logf_("Laden 0x%03x: %s", c->handle, why); c->lad = 3; }
     c->inj_wait = 0; inj_release(c);
 }
+static void ir_ende(struct conn *c, const char *why) {
+    logf_("IR 0x%03x: %s", c->handle, why); tap_printf("I %03x %s\n", c->handle, why);
+    c->ir = 0; if (c->inj_wait == 6) { c->inj_wait = 0; inj_release(c); }
+}
 static void mtu_ende(struct conn *c, const char *why) {
     if (why) logf_("MTU 0x%03x: %s", c->handle, why);
     c->mtu = 2; c->inj_wait = 0; inj_release(c);
@@ -564,6 +575,71 @@ static void mtu_ende(struct conn *c, const char *why) {
 static void ton_ende(struct conn *c, const char *why) {
     if (why) logf_("Ton 0x%03x: %s", c->handle, why);
     c->ton = 0; c->inj_wait = 0; inj_release(c);
+}
+/* Infrarot der Remote (Punkt 8). Den Kanal nennt die Remote selbst: Report Reference (0x2908) = F0 03, der Wert liegt direkt davor.
+ * Gesucht wird in kleinen Stuecken, damit jede Antwort in ein Paket passt. Aufbau der Befehle: github.com/henaxxx/a2854-siri-remote-linux */
+#define IR_STUECK 12
+#define IR_BIS 0x80
+#define IR_ZEIT_MS 20000
+static void ir_antwort(struct conn *c, const uint8_t *p, int n) {
+    int op = p[9]; c->inj_wait = 0;
+    if (c->ir == 1) {
+        if (op == 0x09 && n >= 11 && p[10] == 4)
+            for (int o = 11; o + 4 <= n; o += 4) {
+                int h = p[o] | (p[o + 1] << 8); tap_printf("I %03x ref %04x %02x %02x\n", c->handle, h, p[o + 2], p[o + 3]); logf_("IR 0x%03x: Kennung an 0x%04x: %02x %02x", c->handle, h, p[o + 2], p[o + 3]);
+                if (p[o + 2] == 0xf0 && p[o + 3] == 3 && h > 1) c->ir_h = h - 1;
+            }
+        else if (op != 0x01 || p[10] != 0x08 || p[13] != 0x0a) { inj_release(c); ir_ende(c, "ENDE Kennungen nicht lesbar"); return; }
+        c->ir_von += IR_STUECK; inj_release(c);
+        if (c->ir_von >= IR_BIS) { if (!c->ir_h) ir_ende(c, "ENDE kein Kanal F0 03"); else c->ir = c->ir_n ? 3 : 2; }
+        return;
+    }
+    char b[160]; int k = 0; b[0] = 0;
+    inj_release(c);
+    if (op == 0x01) snprintf(b, sizeof b, "ENDE Fehler 0x%02x", p[13]);
+    else if (op == 0x09) { k = snprintf(b, sizeof b, "ENDE Kanal %04x Inhalt", c->ir_h); for (int o = 13; o < n && k < 150; o++) k += snprintf(b + k, sizeof b - k, " %02x", p[o]); }
+    else snprintf(b, sizeof b, "ENDE angenommen");
+    ir_ende(c, b);
+}
+/* 1. Gen (schwarz): F0 liegt dort an 0x1d, ob sie dieselben Befehle versteht, ist UNGEPRUEFT. Darum aus, bis jemand die Datei infrarot-gen1 im
+ * Daemon-Ordner anlegt. Siehe docs/infrarot.md */
+static int g_ir1;
+static int ir_gen1(void) { return g_ir1 || !access(DAEMON_DIR "infrarot-gen1", F_OK); }
+static void ir_start(const char *z) {
+    unsigned sel = 0; uint8_t a[5] = { 0 }, adr[6]; int n = 0; const char *e = strrchr(z, ' '); int eine = e && parse_mac(e + 1, adr) == 0; /* dahinter: nur diese Remote */
+    if (!strncmp(z, "I lies", 6)) ;
+    else if (sscanf(z, "I aus %x", &sel) == 1 || sscanf(z, "I an %x", &sel) == 1) {
+        if (sel != 0x02 && sel != 0x04 && sel != 0x80) { tap_printf("I - ENDE unbekannte Taste\n"); return; }
+        a[0] = 3; a[1] = (uint8_t)sel; a[4] = z[3] == 'n'; n = 5;
+    } else if (!strncmp(z, "I speichern", 11)) { a[0] = 0xf0; a[1] = 0xbb; n = 2; }
+    else return;
+    for (int i = 0; i < MAX_CONN; i++) {
+        struct conn *c = &g_conn[i]; if (!c->used || !c->match || !c->encrypted || (c->gen == 1 && !ir_gen1())) continue;
+        int k = 0; while (eine && k < 6 && c->peer[k] == adr[5 - k]) k++;
+        if (eine && k < 6) continue;
+        if (c->gen == 1 && sel == 0x80) { tap_printf("I - ENDE unbekannte Taste\n"); return; } /* keine Stummtaste, 0x80 ist dort der Klick */
+        if (c->ir) { tap_printf("I - ENDE es laeuft schon ein Auftrag\n"); return; }
+        memcpy(c->ir_p, a, 5); c->ir_n = n; c->ir_t = now_ms(); c->ir_von = 1;
+        c->ir = c->ir_h && n ? 3 : 1; return;
+    }
+    tap_printf("I - ENDE keine Siri Remote verbunden\n");
+}
+/* 1 = noch zu tun */
+static int ir_tick(struct conn *c, long long t) {
+    if (!c->ir) return 0;
+    if (c->inj_wait == 6) { if (t - c->t_inj <= INJ_TIMEOUT_MS) return 1; c->lad_late = 1; ir_ende(c, "ENDE keine Antwort"); return 0; }
+    if (t - c->ir_t > IR_ZEIT_MS) { ir_ende(c, "ENDE Verbindung kommt nicht zur Ruhe"); return 0; }
+    if (g_wob || !c->inj_ok || c->inj_wait || c->bat_late || c->lad_late || c->mtu_late || c->stack_req || c->acl_out || c->inj_credit || t - c->t_last < INJ_IDLE_MS) return 1;
+    uint8_t l = (uint8_t)c->handle, h = (uint8_t)(c->handle >> 8), hl = (uint8_t)c->ir_h, hh = (uint8_t)(c->ir_h >> 8);
+    if (c->ir == 3) {
+        uint8_t w[17] = { 0x02, l, h, (uint8_t)(7 + c->ir_n), 0, (uint8_t)(3 + c->ir_n), 0, 4, 0, 0x12, hl, hh }; memcpy(w + 12, c->ir_p, c->ir_n); write_all(g_dev_fd, w, 12 + c->ir_n);
+        logf_("IR 0x%03x: schreibe an 0x%04x: %02x %02x (%d Byte, letztes %02x)", c->handle, c->ir_h, w[12], w[13], c->ir_n, w[11 + c->ir_n]);
+    } else {
+        int bis = c->ir_von + IR_STUECK - 1; uint8_t r[] = { 0x02, l, h, 11, 0, 7, 0, 4, 0, 0x08, (uint8_t)c->ir_von, 0, (uint8_t)bis, 0, 0x08, 0x29 };
+        if (c->ir == 2) { r[10] = r[12] = hl; r[11] = r[13] = hh; r[14] = 0x4d; r[15] = 0x2a; }
+        write_all(g_dev_fd, r, sizeof r);
+    }
+    c->inj_wait = 6; c->inj_credit++; c->t_inj = t; return 1;
 }
 /* Stack -> Controller: 1 = zurueckgehalten */
 static int inj_up(const uint8_t *p, int n) {
@@ -576,7 +652,7 @@ static int inj_up(const uint8_t *p, int n) {
         for (int i = 0; i < g_ncccd; i++) if ((p[10] | (p[11] << 8)) == g_cccd[i]) c->stack_cccd = 1;
     if (c->inj_wait) {
         if (c->held_n + n <= (int)sizeof c->held) { memcpy(c->held + c->held_n, p, n); c->held_n += n; return 1; }
-        if (c->inj_wait == 2) { c->bat_late = 1; akku_ende(c, "Puffer voll"); } else if (c->inj_wait == 3) { c->mtu_late = 1; mtu_ende(c, "Puffer voll"); } else if (c->inj_wait == 4) { c->ton_late = 1; ton_ende(c, "Puffer voll"); } else if (c->inj_wait == 5) { c->lad_late = 1; laden_ende(c, "Puffer voll"); } else inj_stop(c, "Puffer voll");
+        if (c->inj_wait == 2) { c->bat_late = 1; akku_ende(c, "Puffer voll"); } else if (c->inj_wait == 3) { c->mtu_late = 1; mtu_ende(c, "Puffer voll"); } else if (c->inj_wait == 4) { c->ton_late = 1; ton_ende(c, "Puffer voll"); } else if (c->inj_wait == 5) { c->lad_late = 1; laden_ende(c, "Puffer voll"); } else if (c->inj_wait == 6) { c->lad_late = 1; ir_ende(c, "ENDE Puffer voll"); } else inj_stop(c, "Puffer voll");
     }
     if (att && p[9] == 0x02) c->stack_mtu = 1; /* Stack handelt selbst aus und kennt dann die Groesse */
     if (att && !(p[9] & 1) && p[9] != 0x52 && p[9] != 0x1e && p[9] != 0xd2) c->stack_req = 1;
@@ -599,6 +675,7 @@ static int inj_down(const uint8_t *p, int n) {
         return 1;
     }
     int lerr = op == 0x01 && n >= 14;
+    if (c->inj_wait == 6 && (op == 0x09 || op == 0x13 || (lerr && (p[10] == 0x08 || p[10] == 0x12)))) { ir_antwort(c, p, n); return 1; }
     if ((c->inj_wait == 5 || (c->lad_late && !c->stack_req)) && (op == 0x09 || op == 0x13 || (lerr && (p[10] == 0x08 || p[10] == 0x12)))) {
         int war = c->inj_wait == 5; c->lad_late = 0;
         if (!war) return 1; /* zu spaet, schon aufgegeben */
@@ -719,7 +796,7 @@ static int inj_tick(void) {
     for (int i = 0; i < MAX_CONN; i++) {
         struct conn *c = &g_conn[i];
         if (!c->used || !c->match || !c->encrypted) continue;
-        if (c->inj_done) { if ((c->gen == 1 && mtu_tick(c, t)) || ton_tick(c, t) || akku_tick(c, t) || mtu_tick(c, t) || laden_tick(c, t)) to = 50; continue; }
+        if (c->inj_done) { if ((c->gen == 1 && mtu_tick(c, t)) || ton_tick(c, t) || akku_tick(c, t) || mtu_tick(c, t) || laden_tick(c, t) || ir_tick(c, t)) to = 50; continue; }
         if (!inj_steps(c)) continue;
         to = 50;
         if (c->inj_wait) { if (t - c->t_inj > INJ_TIMEOUT_MS) inj_stop(c, "keine Antwort"); continue; }
@@ -902,8 +979,9 @@ static void *relay(void *arg) {
         int r = poll(p, np, inj_tick());
         if (r < 0) { if (errno == EINTR) continue; logf_("poll: %s", strerror(errno)); break; }
         if (g_tap_listen >= 0 && (p[2].revents & POLLIN)) tap_accept();
-        for (int j = 3; j < np; j++) if (p[j].revents & (POLLIN | POLLHUP | POLLERR)) { /* Client-Eingaben verwerfen, EOF -> schliessen */
-            char junk[64]; ssize_t k = recv(p[j].fd, junk, sizeof junk, MSG_DONTWAIT);
+        for (int j = 3; j < np; j++) if (p[j].revents & (POLLIN | POLLHUP | POLLERR)) { /* Eingaben: nur Auftraege fuers Infrarot, EOF -> schliessen */
+            char junk[64]; ssize_t k = recv(p[j].fd, junk, sizeof junk - 1, MSG_DONTWAIT);
+            if (k > 0) { junk[k] = 0; ir_start(junk); }
             if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) {
                 for (int i = 0; i < TAP_MAX; i++) if (g_tap_cli[i] == p[j].fd) { real_close(g_tap_cli[i]); g_tap_cli[i] = -1; logf_("Tap-Client getrennt"); }
             }

@@ -17,6 +17,8 @@ zugang.json
 daemon/cechalten
 einstellungen.json
 gesperrt.json
+infrarot.json
+infrarot-gen1
 namen.json
 akku.json
 lg-werte-vorher.json

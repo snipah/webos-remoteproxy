@@ -6,6 +6,7 @@ var BEREICHE = ('akku app apps atv atv-apps bild bilder bildton cec companion ei
   'remote schlaf siri sperren sprache start tastentest tonweg touch wache weckfilter ziel zugang').split(' ');
 var EIGENE = /^(com\.webos\.|com\.palm\.|siriremote|io\.github\.chochb\.|org\.webosbrew\.)/, ALLGEMEIN = /^(apple( ?tv)?|siri.*|lge?\b.*|hdmi ?\d?|home ?assistant|remote|tv)$/i;
 var FEHLER = /(?:^|\D |[1-9]\d* )Fehler|fehler|NICHT|geht nicht|nicht m(oe|\u00f6)glich|nicht erreichbar|Timeout|Zeitlimit|E(CONN|HOST|PIPE|IO|NOENT|ACCES)|uncaught|verworfen|unlesbar|LG-Dialog|node beendet|keine Verbindung/;
+BEREICHE.push('infrarot');
 var MAX = 1500, WORT = 'A-Za-z0-9\u00c0-\u024f';
 
 // bekannt: { remotes: [Adresse], namen: [Text] }
